@@ -44,6 +44,7 @@ private:
     bool injectorEnabled {false};
     bool layoutDisabled {false};
     bool layoutRequested {false};
+    bool layoutAutoMatched {false};
     volatile bool selfReleasingPower {false};
 
     IOLock *logLock {nullptr};

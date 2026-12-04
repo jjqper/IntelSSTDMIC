@@ -127,6 +127,19 @@ def main():
                 f.write(f"        p.bitDepths[{n}] = {int(value)};\n")
             f.write(f"        p.keepAliveSec = {u32(entry, 'keepAliveSec', 60)};\n")
             f.write(f"        p.allowD0i3 = {'true' if entry.get('allowD0i3', False) else 'false'};\n")
+            subs = []
+            for raw in (entry.get("subsystems") or []):
+                text = str(raw).strip().lower().replace("0x", "")
+                if ":" not in text:
+                    fail(f"layout {lid}: subsystem '{raw}' is not 'vendor:device'")
+                v, d = text.split(":", 1)
+                try:
+                    subs.append((int(v, 16), int(d, 16)))
+                except ValueError:
+                    fail(f"layout {lid}: subsystem '{raw}' is not hexadecimal")
+            f.write(f"        p.subsystemCount = {min(len(subs), 4)};\n")
+            for n, (v, d) in enumerate(subs[:4]):
+                f.write(f"        p.subsystems[{n}] = 0x{v:04x}{d:04x}u;\n")
             f.write("        registry.addLayout(p);\n    }\n")
         f.write("}\n")
 
