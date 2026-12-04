@@ -77,6 +77,7 @@ protected:
 
     // Session (lock-free active/inFlight).
     bool initializeDsp();
+    bool rearmStaleState();
     bool startSession(IOService *self);
     void stopStreaming(const char *why);
     void powerDownSession(const char *why);

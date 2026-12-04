@@ -459,6 +459,7 @@ void IntelDspAudioEngine::onPowerLost() {
 }
 
 bool IntelDspAudioEngine::startSession(IOService *self) {
+    rearmStaleState();   // a stale streaming state would make the CAS below fail forever
     if (active) return true;
     if (!__sync_bool_compare_and_swap(&sessionState, 0u, 1u)) return false;
 
@@ -582,12 +583,32 @@ void IntelDspAudioEngine::stopStreaming(const char *why) {
     if (host) host->stateChanged();
 }
 
+// A sleep (or an unannounced power loss) wipes HPSRAM while every "booted" flag stays set in this
+// object. The stale ready flag makes the single-flight CAS below fail forever, so capture stays
+// silent after wake; a stale pipeline flag would additionally let startStream() return early on a
+// dead stream. Drop the whole state back to idle once the hardware is confirmed gone.
+bool IntelDspAudioEngine::rearmStaleState() {
+    if (dspBootState != 2u || isAlive()) return false;
+    if (inFlight) return false;   // a fill still owns the pipeline: not stale
+    if (!__sync_bool_compare_and_swap(&dspBootState, 2u, 0u)) return false;
+
+    active = false;
+    bootDone = false;
+    pipelineReady = false;
+    triggered = false;
+    dspInit = false;
+    if (sessionState == 2u || sessionState == 3u) sessionState = 0u;
+    log("DSP state re-armed (ready flag survived sleep without firmware)");
+    return true;
+}
+
 bool IntelDspAudioEngine::initializeDsp() {
     if (!host || !imicEngine) return false;
     if (isAlive()) {
         dspBootState = 2;
         return true;
     }
+    rearmStaleState();
 
     // Single flight: only one firmware boot may run at a time. Callers that lose the race wait
     // for the owner instead of touching the loader stream / core registers themselves.
