@@ -25,6 +25,8 @@ constexpr uint32_t SPB_SPBFCCTL = 0x04, SPB_SPIB_BASE = 0x08, SPB_SPIB_STRIDE = 
 constexpr uint32_t PAGES = 0x10000 / 4096;
 constexpr uint32_t kWarmCorePowered = 1u << 0;
 constexpr uint32_t kWarmRomRunning  = 1u << 1;
+// Capture gain limiter knee: half of full scale, i.e. -6 dBFS in the S32 domain.
+constexpr int64_t kSoftKneeQ31 = 1073741824LL;
 constexpr uint32_t kWarmStaleIpc    = 1u << 2;
 constexpr uint32_t kWarmStaleStream = 1u << 3;
 constexpr uint32_t kMaxDspStreams   = 30;   // PP_PPCTL.PROCEN is [29:0]
@@ -1120,7 +1122,19 @@ bool IntelDspAudioEngine::fillFromRing(void *destBuf, uint32_t firstFrame, uint3
             int64_t v;
             if (frac == 0) v = a[c];
             else v = (int64_t)a[c] + (((int64_t)(b[c] - a[c]) * (int64_t)frac) >> 32);
-            if (gain != 65536) v = (v * (int64_t)gain) >> 16;
+            if (gain != 65536) {
+                v = (v * (int64_t)gain) >> 16;
+                // Soft knee limiter at -6 dBFS: unity below the knee, asymptotic to full scale above
+                // it. Hard clipping would turn loud speech into square waves, which sounds much worse
+                // than the few dB of headroom is worth.
+                const int64_t a = v < 0 ? -v : v;
+                if (a > kSoftKneeQ31) {
+                    const int64_t d = a - kSoftKneeQ31;
+                    const int64_t room = (int64_t)2147483647LL - kSoftKneeQ31;
+                    const int64_t limited = kSoftKneeQ31 + room * d / (d + room);
+                    v = v < 0 ? -limited : limited;
+                }
+            }
             if (v > 2147483647LL) v = 2147483647LL;
             if (v < -2147483648LL) v = -2147483648LL;
             s[c] = (int32_t)v;
