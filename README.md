@@ -41,6 +41,9 @@ the DSP bring-up work.
 - **Warm-reboot cleanup**: firmware boot detects DSP state left behind by an abnormal reboot and
   clears stale IPC bits, DSP-owned HDA streams and core power before loading firmware. Native
   AppleHDA streams are untouched.
+- **Subsystem auto-selection**: a layout may list PCI subsystem ids (`subsystems`). When
+  `-sstdmiclayout` is absent, the driver selects the layout that lists this machine, so a known
+  machine does not depend on the bootloader delivering boot arguments.
 - **Only the internal microphone** is intercepted. Headset mic, line-in, HDMI and all output
   engines always take the native path.
 - **Lock-free sample path**: `active` + `inFlight` gate fills without a mutex. Lifecycle hooks are
@@ -121,7 +124,7 @@ images are compiled into the executable.
 | --- | --- |
 | `-sstdmicoff` | Disable the kext entirely. |
 | `-sstdmicdbg` | Extra Lilu debug logging. |
-| `-sstdmiclayout=auto\|0\|N` | Master switch. `auto`: detect profile/model/platform default; `0`: keep native HDA; `N>0`: select layout (failure logs and falls back to native). Absent: no DSP hooks, fully native. |
+| `-sstdmiclayout=auto\|0\|N` | Master switch. `auto`: detect profile/model/platform default; `0`: keep native HDA; `N>0`: select layout (failure logs and falls back to native). Absent: use the layout that lists this machine's PCI subsystem id, otherwise stay native. |
 | `-sstdmicprofile=<name>` | Select a layout by name/id string (alias). |
 | `-sstdmicmodel=<text>` | Select a layout whose name/id contains the text. |
 | `-sstdmicfw=adl\|tgl\|cml` | Platform/firmware selector; also chooses the platform default layout. |
@@ -141,8 +144,9 @@ images are compiled into the executable.
 
 - `auto`: if `-sstdmicprofile`/`-sstdmicmodel` is given, use it; otherwise read the ACPI NHLT
   table and pick the detected platform's layout with the same PDM microphone count (falling back to
-  the platform default when the NHLT is missing). If the argument is absent the driver does not install DSP hooks and
-  stays fully native.
+  the platform default when the NHLT is missing). If the argument is absent, the layout whose
+  `subsystems` list contains this machine's PCI subsystem id is used; with no match the driver
+  does not create a DSP engine and stays fully native.
 - `0`: disable DSP creation; the factory creates the native HDA engine directly.
 - `N > 0`: create layout N. If the id is unknown or engine initialization fails, the error is
   logged, `CreateError` is published, and the factory creates the native HDA fallback.
@@ -158,6 +162,7 @@ Built-in layouts (built from `Layouts/Layouts.plist`):
 | 3 | Tiger Lake | 2 | `tgl` | mono mix |
 | 4 | Alder Lake | 2 | `adl` | ADL-P/U/M/S DMIC |
 | 5 | Comet Lake | 2 | `cml` | Lenovo XiaoXin Pro 13 2020 (2 DMIC, ALC257), see [docs/XIAOXIN-PRO13.md](docs/XIAOXIN-PRO13.md) |
+| 6 | Comet Lake | 2 | `cml` | HP EliteBook 840 G6 (2 DMIC, ALC215), see [docs/HP-ELITEBOOK-840G6.md](docs/HP-ELITEBOOK-840G6.md) |
 
 Schema (`Layouts.plist`):
 
@@ -169,6 +174,7 @@ Schema (`Layouts.plist`):
 | `engine` | Factory selector: `tgl`, `cml`, or a future engine class key. |
 | `micCount` | Physical microphones (metadata / validation). |
 | `codecs` | Optional ALC model list (metadata; runtime engine identity is discovered from AppleHDA). |
+| `subsystems` | Optional list of PCI subsystem ids (`"vendor:device"`, hex). Selects this layout when no `-sstdmiclayout` is given. |
 | `dsp.firmware` | Firmware identity (informational; the platform engine embeds its image). |
 | `dsp.streamIndex`, `dsp.pcmTag`, `dsp.pipelineId` | DSP host stream and IPC identifiers. |
 | `dsp.sourceRate`, `sourceChannels`, `sourceBits` | DSP host ring format; `sourceChannels` must be 2 or 4 (selects the captured SOF pipeline) and bits 32. |
