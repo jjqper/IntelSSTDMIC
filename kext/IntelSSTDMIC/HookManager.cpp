@@ -1,5 +1,6 @@
 #include "HookManager.hpp"
 #include "DspAudioEngineManager.hpp"
+#include "IntelSSTDMIC.hpp"
 #include <Headers/kern_patcher.hpp>
 #include <IOKit/IOLib.h>
 #include <IOKit/audio/IOAudioStream.h>
@@ -67,6 +68,7 @@ bool HookManager::install(KernelPatcher &patcher, size_t kextId,
 
     if (!convertOk) {
         if (currentManager) currentManager->setNativeOps(&ops);
+        if (IntelSSTDMIC *host = IntelSSTDMIC::instance()) host->stateChanged();
         return false;
     }
 
@@ -86,6 +88,11 @@ bool HookManager::install(KernelPatcher &patcher, size_t kextId,
     routeLifecycle(kFormatChangeSymbol, formatChangeHook, ops.performFormatChange, 1u << 4);
 
     if (currentManager) currentManager->setNativeOps(&ops);
+
+    // Lilu delivers the AppleHDA load asynchronously after start(), so the ioreg snapshot taken by
+    // start() still reports routeOk=0. Refresh it now that the real routing result is known,
+    // otherwise the diagnostics keep claiming the hooks never installed.
+    if (IntelSSTDMIC *host = IntelSSTDMIC::instance()) host->stateChanged();
     return true;
 }
 
