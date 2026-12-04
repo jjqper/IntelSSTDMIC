@@ -64,6 +64,8 @@ protected:
 
     // Engine identity / descriptor.
     bool isInternalMicEngine(IOService *self) const;
+    bool hasImicEngine() const;
+    bool offersInternalMicSource(IOService *self) const;
     bool noteEngine(IOService *self);
     void releaseEngineCache();
     bool findDescriptorByTag(uint32_t tag, uint32_t &descriptorIndex,
@@ -126,6 +128,7 @@ protected:
     IOService *imicEngine {nullptr};
     IOService *imicStreamList[8] {};
     uint32_t imicStreamCount {0};
+    mutable bool imicScanDone {false}, imicPresent {false};
 
     uint32_t engineDesc {0}, engineFrameBytes {0}, engineRingFrames {0}, engineBits {32};
     uint64_t engineStep {1ULL << 32};

@@ -48,6 +48,12 @@ struct LayoutConfig {
 
     uint32_t keepAliveSec {60};
     bool allowD0i3 {false};
+
+    // PCI subsystem IDs ("subvendor:subdevice") this layout belongs to, encoded as subvendor << 16
+    // | subdevice. A match selects the layout without any boot argument, which keeps the driver
+    // working on machines whose bootloader cannot deliver -sstdmiclayout.
+    uint32_t subsystems[4] {};
+    uint32_t subsystemCount {0};
 };
 
 class LayoutRegistry {
@@ -60,6 +66,8 @@ public:
     // First layout of the platform whose micCount matches (e.g. from the ACPI NHLT); the platform
     // default when none matches.
     const LayoutConfig *defaultFor(PlatformFamily platform, uint32_t micCount) const;
+    // Layout that lists this PCI subsystem ID, or nullptr when the machine is not known.
+    const LayoutConfig *findBySubsystem(uint16_t subvendor, uint16_t subdevice) const;
     const LayoutConfig *at(uint32_t index) const;
     uint32_t count() const { return layoutCount; }
     bool addLayout(const LayoutConfig &layout) { return add(layout); }

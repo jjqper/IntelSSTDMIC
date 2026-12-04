@@ -128,7 +128,21 @@ const LayoutConfig *IntelSSTDMIC::selectLayout() {
     int32_t argValue = 0;
     bool autoMode = false;
     if (!hasArg) {
-        logLine("no -sstdmiclayout argument - DSP disabled, native HDA only");
+        // No boot argument: fall back to the layout that lists this machine's PCI subsystem ID.
+        // Bootloaders do not always deliver -sstdmiclayout (the NVRAM variable can be written
+        // without reaching the kernel argument block), so a known machine must not depend on it.
+        const uint32_t sub = pci ? (uint32_t)pci->configRead32(kIOPCIConfigSubSystemVendorID) : 0;
+        const uint16_t subVendor = (uint16_t)(sub & 0xFFFF);
+        const uint16_t subDevice = (uint16_t)((sub >> 16) & 0xFFFF);
+        if (const LayoutConfig *m = registry.findBySubsystem(subVendor, subDevice)) {
+            layoutRequested = true;
+            layoutAutoMatched = true;
+            logLine("no -sstdmiclayout: layout %u (%s) matched PCI subsystem %04x:%04x",
+                    m->id, m->name, subVendor, subDevice);
+            return m;
+        }
+        logLine("no -sstdmiclayout argument and no layout for PCI subsystem %04x:%04x "
+                "- DSP disabled, native HDA only", subVendor, subDevice);
         return &LayoutRegistry::none();
     }
     if (!strcmp(arg, "auto")) {
@@ -387,6 +401,7 @@ void IntelSSTDMIC::publish() {
     setProperty("DspActive", st.dspActive);
     setProperty("LayoutDisabled", st.disabled);
     setProperty("LayoutRequested", layoutRequested);
+    setProperty("LayoutAutoMatched", layoutAutoMatched);
     setProperty("LayoutCount", registry.count(), 32);
     setProperty("Ready", st.ready);
     setProperty("DspAlive", st.alive);

@@ -7,6 +7,9 @@
 #include <kern/clock.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSNumber.h>
+#include <libkern/c++/OSArray.h>
+#include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSIterator.h>
 #include <stdarg.h>
 
 #define LOG(fmt, ...) log(fmt, ##__VA_ARGS__)
@@ -129,10 +132,66 @@ bool IntelDspAudioEngine::ownsEngine(IOService *self) const {
     return false;
 }
 
+// AppleHDA only reports "DevShortNameIMic" when the codec graph exposes a wired internal microphone.
+// HP EliteBook 840 G6 (ALC215, AppleALC layout 7) has its PDM array on the DSP only, so AppleHDA
+// builds a single input engine named "DevShortNameIn" whose selector offers just "InternalMic".
+// Accept that engine, but only when no dedicated IMic engine exists on the machine: systems that do
+// have one keep the strict match (and their line-in stays native).
+bool IntelDspAudioEngine::hasImicEngine() const {
+    if (imicScanDone) return imicPresent;
+    imicScanDone = true;
+    imicPresent = false;
+
+    OSDictionary *match = IOService::serviceMatching("AppleHDAEngineInput");
+    if (!match) return false;
+    OSIterator *it = IOService::getMatchingServices(match);
+    match->release();
+    if (!it) return false;
+
+    while (IOService *svc = OSDynamicCast(IOService, it->getNextObject())) {
+        OSString *d = OSDynamicCast(OSString, svc->getProperty("IOAudioEngineDescription"));
+        if (d && d->isEqualTo("DevShortNameIMic")) { imicPresent = true; break; }
+    }
+    it->release();
+    IOLog("IntelSSTDMIC: internal mic engine scan: IMic engine %s\n", imicPresent ? "present" : "absent");
+    return imicPresent;
+}
+
 bool IntelDspAudioEngine::isInternalMicEngine(IOService *self) const {
     if (!self) return false;
     OSString *desc = OSDynamicCast(OSString, self->getProperty("IOAudioEngineDescription"));
-    return desc && desc->isEqualTo("DevShortNameIMic");
+    if (!desc) return false;
+    if (desc->isEqualTo("DevShortNameIMic")) return true;
+    if (desc->isEqualTo("DevShortNameIn")) return !hasImicEngine() && offersInternalMicSource(self);
+    return false;
+}
+
+// True when this engine's input selector actually offers the "InternalMic" data source. AppleHDA
+// builds that control from the codec graph, so it is the direct evidence that this engine is the
+// built-in microphone - a line-in only engine does not carry it.
+bool IntelDspAudioEngine::offersInternalMicSource(IOService *self) const {
+    OSIterator *kids = self->getChildIterator(gIOServicePlane);
+    if (!kids) return false;
+    bool found = false;
+    while (OSObject *o = kids->getNextObject()) {
+        IOService *svc = OSDynamicCast(IOService, o);
+        if (!svc) continue;
+        const OSMetaClass *mc = svc->getMetaClass();
+        const char *cn = mc ? mc->getClassName() : nullptr;
+        if (!cn || strcmp(cn, "IOAudioSelectorControl") != 0) continue;
+        OSArray *sel = OSDynamicCast(OSArray, svc->getProperty("IOAudioSelectorControlAvailableSelections"));
+        if (!sel) continue;
+        for (uint32_t i = 0; i < sel->getCount() && !found; i++) {
+            OSDictionary *d = OSDynamicCast(OSDictionary, sel->getObject(i));
+            if (!d) continue;
+            OSString *k = OSDynamicCast(OSString,
+                d->getObject("IOAudioSelectorControlSelectionDescriptionKey"));
+            if (k && k->isEqualTo("InternalMic")) found = true;
+        }
+        if (found) break;
+    }
+    kids->release();
+    return found;
 }
 
 bool IntelDspAudioEngine::isAlive() const {

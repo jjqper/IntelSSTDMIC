@@ -36,10 +36,16 @@ static void appleHDALoaded(void *, KernelPatcher &patcher, size_t id, mach_vm_ad
 
 static void pluginStart() {
     HookManager::status().started = 1;
-    bool enabled = BootArgs::present("sstdmiclayout");
+    // Hooks forward straight to the captured originals while no manager exists, so registering them
+    // is harmless without a layout: the driver still falls back to native HDA. Keep only the two
+    // explicit opt-outs (-sstdmicoff and -sstdmiclayout=0) so machines that select a layout through
+    // their PCI subsystem ID work without any boot argument.
+    char arg[32] {};
+    const bool explicitOff = BootArgs::find("sstdmiclayout", arg, sizeof(arg)) && !strcmp(arg, "0");
+    const bool enabled = !explicitOff && !BootArgs::present("sstdmicoff");
     if (!enabled) {
         HookManager::status().arg = 0;
-        IOLog("IntelSSTDMIC: Lilu hooks disabled (boot without -sstdmiclayout)\n");
+        IOLog("IntelSSTDMIC: Lilu hooks disabled by boot argument (sstdmicoff / layout 0)\n");
         return;
     }
     HookManager::status().arg = 1;

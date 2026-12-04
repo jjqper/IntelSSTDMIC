@@ -62,6 +62,16 @@ const LayoutConfig *LayoutRegistry::defaultFor(PlatformFamily platform, uint32_t
         if (layouts[i].platform == platform && layouts[i].micCount == micCount) return &layouts[i];
     return defaultFor(platform);
 }
+const LayoutConfig *LayoutRegistry::findBySubsystem(uint16_t subvendor, uint16_t subdevice) const {
+    if (!subvendor) return nullptr;
+    const uint32_t key = ((uint32_t)subvendor << 16) | subdevice;
+    for (uint32_t i = 0; i < layoutCount; i++) {
+        for (uint32_t n = 0; n < layouts[i].subsystemCount && n < 4; n++)
+            if (layouts[i].subsystems[n] == key) return &layouts[i];
+    }
+    return nullptr;
+}
+
 const LayoutConfig *LayoutRegistry::at(uint32_t index) const {
     return index < layoutCount ? &layouts[index] : nullptr;
 }
